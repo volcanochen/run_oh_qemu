@@ -29,6 +29,16 @@ qemu-system-arm --version
 
 ## 重要说明
 
+### 必须使用脚本启动
+
+**⚠️ 重要：必须使用本 skill 提供的 `scripts/qemu_run.sh` 脚本启动系统，不要自己组装 QEMU 命令！**
+
+原因：
+1. MMC 镜像创建需要复杂的分区和格式化操作
+2. bootargs 配置需要写入特定位置
+3. 脚本已经处理了所有必要的参数和配置
+4. 自己组装命令容易遗漏关键步骤，导致启动失败
+
 ### 问题分析
 
 之前启动时出现以下错误是正常的：
@@ -136,83 +146,11 @@ mount
 
 ## 故障排查
 
-### 错误：Cannot find bootargs / parse bootargs error / mount rootfs error
+遇到问题时，请参考 [故障排查指南](references/troubleshooting.md)。
 
-如果启动时出现以下错误：
-```
-[ERR][KProcess:SystemInit]Cannot find bootargs!
-[ERR][KProcess:SystemInit]parse bootargs error!
-[ERR][KProcess:SystemInit]Cannot find root!
-[ERR][KProcess:SystemInit]mount rootfs error!
-```
-
-这是因为 MMC 镜像中缺少 bootargs 配置。需要手动写入 bootargs 到 MMC 镜像。
-
-#### 解决方法 1：使用 Docker（推荐）
-
-```bash
-cd /home/volcano/myws/ohos_small
-
-docker run --rm -v /home/volcano/myws/ohos_small:/home/openharmony -w /home/openharmony swr.cn-south-1.myhuaweicloud.com/openharmony-docker/docker_oh_small:3.2 bash -c "echo -ne 'bootargs=root=emmc fstype=vfat rootaddr=10M rootsize=20M useraddr=30M usersize=50M\0' > out/arm_virt/qemu_small_system_demo/bootargs && dd if=out/arm_virt/qemu_small_system_demo/bootargs of=vendor/ohemu/qemu_small_system_demo/out/smallmmc.img conv=notrunc seek=512k oflag=seek_bytes 2>&1"
-```
-
-#### 解决方法 2：直接使用命令
-
-```bash
-cd /home/volcano/myws/ohos_small
-
-# 写入 bootargs 到文件
-echo -ne "bootargs=root=emmc fstype=vfat rootaddr=10M rootsize=20M useraddr=30M usersize=50M\0" > out/arm_virt/qemu_small_system_demo/bootargs
-
-# 将 bootargs 写入 MMC 镜像（偏移 512KB）
-sudo dd if=out/arm_virt/qemu_small_system_demo/bootargs of=vendor/ohemu/qemu_small_system_demo/out/smallmmc.img conv=notrunc seek=512k oflag=seek_bytes 2>&1
-```
-
-#### 验证 bootargs 是否写入成功
-
-```bash
-# 读取 MMC 镜像偏移 512KB 处的 100 字节
-dd if=/home/volcano/myws/ohos_small/vendor/ohemu/qemu_small_system_demo/out/smallmmc.img bs=1 skip=524288 count=100 2>/dev/null | xxd
-```
-
-预期输出应该显示：
-```
-00000000: 626f 6f74 6172 6773 3d72 6f6f 743d 656d  bootargs=root=em
-00000010: 6d63 2066 7374 7970 653d 7666 6174 2072  mc fstype=vfat r
-00000020: 6f6f 7461 6464 723d 3130 4d20 726f 6f74  ootaddr=10M root
-00000030: 7369 7a65 3d32 304d 2075 7365 7261 6464  size=20M useradd
-00000040: 723d 3330 4d20 7573 6572 7369 7a65 3d35  r=30M usersize=5
-00000050: 304d 0000 0000 0000 0000 0000 0000 0000  0M..............
-00000060: 0000 0000                                ....
-```
-
-#### Bootargs 参数说明
-
-- `root=emmc`：根文件系统存储在 eMMC 设备上
-- `fstype=vfat`：文件系统类型为 VFAT
-- `rootaddr=10M`：根文件系统在 MMC 中的起始地址（10MB）
-- `rootsize=20M`：根文件系统大小（20MB）
-- `useraddr=30M`：用户文件系统起始地址（30MB）
-- `usersize=50M`：用户文件系统大小（50MB）
-
-### 错误：virtio-mmio device not found
-
-这是正常现象，不影响系统启动。可以忽略。
-
-### 错误：data abort
-
-这是因为内核尝试访问不存在的 VirtIO 设备。系统仍然可以启动。
-
-### 权限问题
-
-如果遇到权限错误：
-```bash
-sudo qemu-system-arm ...
-```
-
-### QEMU 未安装
-
-如果提示 `qemu-system-arm: command not found`：
-```bash
-sudo apt-get install qemu-system-arm
-```
+常见问题快速索引：
+- **MMC 镜像分区表问题**：`mount rootfs error` / `errno 95` - 详见 [troubleshooting.md](references/troubleshooting.md#错误mount-rootfs-error--failed-to-mount--errno-95)
+- **Bootargs 配置问题**：`Cannot find bootargs` - 详见 [troubleshooting.md](references/troubleshooting.md#错误cannot-find-bootargs--parse-bootargs-error--mount-rootfs-error)
+- **VirtIO 设备问题**：`virtio-mmio device not found` - 详见 [troubleshooting.md](references/troubleshooting.md#错误virtio-mmio-device-not-found)
+- **权限问题**：`Permission denied` - 详见 [troubleshooting.md](references/troubleshooting.md#权限问题)
+- **QEMU 安装问题**：`command not found` - 详见 [troubleshooting.md](references/troubleshooting.md#qemu-未安装)
