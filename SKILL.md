@@ -1,22 +1,48 @@
 ---
 name: run_oh_qemu
-description: 在 QEMU 模拟器中运行 OpenHarmony small 系统。该技能提供完整的运行流程，包括系统启动、配置和验证。当用户需要以下操作时使用：(1) 在 QEMU 模拟中运行 OpenHarmony small 系统，(2) 构建后验证系统功能，(3) 测试系统启动和基本操作，(4) 访问系统 shell 并运行命令
+description: 在 QEMU 模拟器中运行 OpenHarmony 系统（支持 Mini、Small 和 Standard 三种系统类型）。该技能提供完整的运行流程，包括系统启动、配置和验证。当用户需要以下操作时使用：(1) 在 QEMU 模拟中运行 OpenHarmony 系统，(2) 构建后验证系统功能，(3) 测试系统启动和基本操作，(4) 访问系统 shell 并运行命令，(5) 验证应用程序在 OpenHarmony 环境中的执行效果
 ---
 
-# 在 QEMU 中运行 OpenHarmony Small 系统
+# 在 QEMU 中运行 OpenHarmony 系统
 
 ## 概述
 
-该技能提供在 QEMU 模拟器中运行 OpenHarmony small 系统的完整流程。系统使用 `build_oh_small` 技能构建，在 ARM virt 平台上运行。
+该技能提供在 QEMU 模拟器中运行 OpenHarmony 系统的完整流程。支持三种系统类型：
+
+| 系统类型 | 架构 | 内核 | QEMU 命令 | 适用场景 |
+|---------|------|------|----------|---------|
+| **Mini** | ARM 32-bit (Cortex-M4) | LiteOS-M | `qemu-system-arm -M mps2-an386` | 轻量级物联网设备、MCU |
+| **Small** | ARM 32-bit (Cortex-A7) | LiteOS-A | `qemu-system-arm -M virt` | 轻量级物联网设备 |
+| **Standard** | ARM 64-bit (Cortex-A57) | Linux | `qemu-system-aarch64 -M virt` | 标准设备、手机、平板 |
+
+## 系统选择指南
+
+根据您的需求选择合适的系统：
+
+- **Mini 系统**：适用于 MCU 级别设备，资源极度受限，无 MMU
+- **Small 系统**：适用于轻量级物联网设备，有 MMU，支持多进程
+- **Standard 系统**：适用于标准设备，完整 Linux 内核，支持丰富功能
+
+---
+
+# Mini 系统运行指南
+
+## 系统特性
+
+| 属性 | 值 |
+|------|-----|
+| 内核 | LiteOS-M |
+| 架构 | ARM Cortex-M4 |
+| QEMU 机器 | mps2-an386 |
+| 内存 | 16MB |
+| 目标产品 | qemu_mini_system_demo |
 
 ## 前置条件
 
-- **已安装 QEMU（推荐版本 5.1 或更高）**
-- 已使用 `build_oh_small` 技能构建 OpenHarmony small 系统
+- 已安装 QEMU ARM 32-bit
+- 已使用 `build_oh_mini` skill 构建 OpenHarmony mini 系统
 
 ## 安装 QEMU
-
-如果系统没有安装 QEMU，请安装：
 
 ```bash
 # Ubuntu/Debian
@@ -26,6 +52,127 @@ sudo apt-get install -y qemu-system-arm
 # 验证安装
 qemu-system-arm --version
 ```
+
+## 运行 Mini 系统
+
+### 基本启动命令
+
+```bash
+cd /path/to/ohos_mini
+
+qemu-system-arm -M mps2-an386 -m 16M \
+  -kernel out/arm_mps2_an386/qemu_mini_system_demo/OHOS_Image \
+  -nographic
+```
+
+### 参数说明
+
+| 参数 | 说明 |
+|------|------|
+| `-M mps2-an386` | 模拟 ARM MPS2 AN386 开发板 (Cortex-M4) |
+| `-m 16M` | 分配 16MB 内存 |
+| `-kernel OHOS_Image` | 加载内核镜像文件 |
+| `-nographic` | 无图形界面，使用串口控制台 |
+
+### 运行带测试的镜像
+
+```bash
+qemu-system-arm -M mps2-an386 -m 16M \
+  -kernel out/arm_mps2_an386/qemu_mini_system_demo/OHOS_Image_with_test \
+  -nographic
+```
+
+### 自动超时运行
+
+```bash
+# 60秒后自动退出
+timeout 60s qemu-system-arm -M mps2-an386 -m 16M \
+  -kernel out/arm_mps2_an386/qemu_mini_system_demo/OHOS_Image \
+  -nographic
+```
+
+## Mini 系统验证
+
+### 启动成功标志
+
+```
+entering kernel init...
+Entering scheduler
+OHOS # 
+```
+
+### Shell 命令
+
+系统启动后可用命令：
+
+| 命令 | 说明 |
+|------|------|
+| `help` | 查看所有命令 |
+| `task` | 查看任务信息 |
+| `free` | 查看内存使用 |
+| `free -k` | 查看内存使用 (KB) |
+| `free -m` | 查看内存使用 (MB) |
+| `memusage` | 查看内存水位线 |
+
+### 测试套件运行
+
+如果使用带测试的镜像，系统启动后会自动运行测试：
+
+```
+***********************BEGIN ATOMIC TEST**********************
+  [Passed]-ItLosAtomic001-LOS-ATO-LEVEL0-FUNCTION
+  ...
+***********************BEGIN POSIX TEST**********************
+  [Passed]-ItLosTestPthread001-LOS-TASK-LEVEL0-FUNCTION
+  ...
+```
+
+## 停止 Mini 系统 QEMU
+
+- 按 `Ctrl+A` 然后按 `X`
+- 或使用 `Ctrl+C` 中断
+- 或使用 `pkill qemu-system-arm`
+
+## Mini 系统文件位置
+
+```
+out/arm_mps2_an386/qemu_mini_system_demo/
+├── OHOS_Image           # 内核镜像（ELF格式）
+├── OHOS_Image.bin       # 内核镜像（二进制格式）
+├── OHOS_Image_with_test # 带测试套件的镜像
+└── OHOS_Image_no_test   # 基础镜像
+```
+
+## Mini 系统常见问题
+
+### QEMU Lockup 错误
+
+**症状**: `qemu: fatal: Lockup: can't escalate 3 to HardFault`
+
+**解决方案**: 参考 `build_oh_mini` skill 中的修复方法，禁用 UNALIGNFAULT。
+
+### 镜像不存在
+
+**解决方案**: 先使用 `build_oh_mini` skill 构建系统。
+
+---
+
+# Small 系统运行指南
+
+## 系统特性
+
+| 属性 | 值 |
+|------|-----|
+| 内核 | LiteOS-A |
+| 架构 | ARM 32-bit (Cortex-A7) |
+| QEMU 机器 | virt |
+| 内存 | 1GB |
+| 目标产品 | qemu_small_system_demo |
+
+## 前置条件
+
+- 已安装 QEMU ARM 32-bit（推荐版本 5.1 或更高）
+- 已使用 `build_oh_small` 技能构建 OpenHarmony small 系统
 
 ## 重要说明
 
@@ -37,40 +184,14 @@ qemu-system-arm --version
 1. MMC 镜像创建需要复杂的分区和格式化操作
 2. bootargs 配置需要写入特定位置
 3. 脚本已经处理了所有必要的参数和配置
-4. 自己组装命令容易遗漏关键步骤，导致启动失败
 
-### 问题分析
+## 运行 Small 系统
 
-之前启动时出现以下错误是正常的：
-- `virtio-mmio ID=X device not found` - 因为没有添加 VirtIO 设备参数
-- `data abort` - 尝试访问不存在的设备导致的异常
+### 使用启动脚本（推荐）
 
-**系统实际上是可以启动的**，以上错误不会阻止系统运行到 shell。
-
-### 关键参数
-
-必须添加以下 QEMU 参数：
-- `-global virtio-mmio.force-legacy=false` - 启用新版本 VirtIO 支持
-- `-device virtio-blk-device,drive=mmc` - 块设备驱动
-- `-device virtio-gpu-device` - 图形设备
-- `-device virtio-rng-device` - 随机数设备
-
-## 在 QEMU 中运行系统
-
-### 使用官方脚本（推荐）
-
-项目提供了官方启动脚本 `qemu_run.sh`，位于 `scripts` 目录中。该脚本会自动完成以下步骤：
-
-1. **创建 MMC 镜像**：如果不存在，则创建 100MB 镜像文件
-2. **分区设置**：使用 parted 创建三个 FAT32 分区（rootfs、userfs、数据分区）
-3. **格式化分区**：将分区格式化为 FAT32
-4. **复制文件系统**：将 rootfs 和 userfs 复制到对应分区
-5. **写入启动参数**：将 bootargs 写入镜像
-6. **启动 QEMU**：使用正确的参数启动系统
-
-使用脚本启动：
 ```bash
-cd /home/volcano/myws/ohos_small_4
+cd /path/to/ohos_small
+
 # 首次运行（需要 root 权限创建镜像）
 sudo ../skills/run_oh_qemu/scripts/qemu_run.sh
 
@@ -84,73 +205,164 @@ sudo ../skills/run_oh_qemu/scripts/qemu_run.sh
 ../skills/run_oh_qemu/scripts/qemu_run.sh yes
 ```
 
-脚本支持的参数：
-- $1: elf_file (内核镜像文件)
-- $2: rebuild_image (强制重建镜像 yes/no)
-- $3: vnc_enable (VNC 启用 yes/no)
-- $4: add_boot_args (添加启动参数 yes/no)
-- $5: boot_args (额外的 boot args)
-- $6: net_enable (启用网络 yes/no)
-- $7: gdb_enable (启用 GDB yes/no)
-- $8: qemu_test (测试模式 test/其他)
-- $9: test_file (测试文件)
-- $10: qemu_help (显示帮助 yes)
+## Small 系统验证
 
-## 系统验证
+### 启动成功标志
 
-系统启动后，会自动打印以下关键信息：
+```
+Processor: Cortex-A7
+GIC Rev: GICv2
+Kernel: Huawei LiteOS X.X.X
+OHOS:/$
+```
 
-### 启动信息
-- **处理器信息**：显示 `Processor: Cortex-A7`，确认 CPU 类型
-- **GIC 版本**：显示 `GIC Rev: GICv2`，确认中断控制器版本
-- **内核版本**：显示 `Kernel: Huawei LiteOS X.X.X`，确认内核版本
-- **构建时间**：`build time:`，确认镜像构建时间
+### 基本检查命令
 
-### 系统就绪标志
-- **DeviceManager**：显示 `DeviceManagerStart end ...` 表示设备管理就绪
-- **根文件系统**：`OsMountRootfs end ...` 表示根文件系统挂载成功
-- **Shell 提示符**：显示 `OHOS:/$` 表示系统启动完成，可以输入命令
-
-### 常见启动错误（可忽略）
-- `[ERR][KProcess:SystemInit]virtio-mmio ID=X device not found` - VirtIO 设备未配置，不影响启动
-- `[ERR]Unsupported API tcgetpgrp` - 终端功能不支持，不影响启动
-- `warning: /dev/mmcblk0 lost` - MMC 设备临时不可用
-
-### 启动后的基本检查命令
 ```bash
-# 查看系统版本
 cat /proc/version
-
-# 查看内存状态
 cat /proc/meminfo
-
-# 查看进程列表
 ps
-
-# 查看文件系统挂载情况
 mount
 ```
 
-## 停止 QEMU
+## 停止 Small 系统 QEMU
 
-要停止 QEMU：
-1. 按 `Ctrl+C` 中断
-2. 或杀死进程：`pkill qemu-system-arm`
+- 按 `Ctrl+C` 中断
+- 或使用 `pkill qemu-system-arm`
 
-## 文件位置
+## Small 系统文件位置
 
 - 内核镜像：`out/arm_virt/qemu_small_system_demo/OHOS_Image.bin`
 - rootfs 目录：`out/arm_virt/qemu_small_system_demo/rootfs/`
 - userfs 目录：`out/arm_virt/qemu_small_system_demo/userfs/`
-- initrd 镜像：`out/arm_virt/qemu_small_system_demo/obj/kernel/liteos_a/make_out/rootfs_vfat.img`
 
-## 故障排查
+---
+
+# Standard 系统运行指南
+
+## 系统特性
+
+| 属性 | 值 |
+|------|-----|
+| 内核 | Linux |
+| 架构 | ARM 64-bit (Cortex-A57) |
+| QEMU 机器 | virt |
+| 内存 | 1GB |
+| CPU | 4核 |
+| 目标产品 | qemu-arm-linux |
+
+## 前置条件
+
+- 已安装 QEMU ARM 64-bit（推荐版本 5.1 或更高）
+- 已使用 `build_oh_standard` 技能构建 OpenHarmony standard 系统
+
+## 运行 Standard 系统
+
+### 使用启动脚本（推荐）
+
+```bash
+cd /path/to/ohos_standard
+
+# 基本启动（无网络）
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh
+
+# 带网络启动（需要 sudo）
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -n
+
+# 指定镜像路径
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -e out/qemu-arm-linux/packages/phone/images
+
+# 启用 GDB 调试
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -g
+
+# 显示帮助
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -h
+```
+
+### 脚本参数说明
+
+| 参数 | 说明 |
+|------|------|
+| `-e, --exec` | 指定镜像路径 |
+| `-g, --gdb` | 启用 GDB 调试 |
+| `-n, --network` | 启用网络（需要 sudo） |
+| `-i, --instance` | 多实例模式，指定实例 ID (01-99) |
+| `-f` | 强制覆盖实例镜像 |
+| `-h, --help` | 显示帮助信息 |
+
+## Standard 系统验证
+
+### 启动成功标志
+
+```
+Start init first stage
+Start init second stage
+boot init finish
+```
+
+### 基本检查命令
+
+```bash
+cat /proc/version
+cat /proc/meminfo
+ps -ef
+mount
+param get
+```
+
+### 网络配置
+
+```bash
+# 配置 IP 地址和网关
+ifconfig eth0 10.0.2.15 netmask 255.255.255.0
+route add default gw 10.0.2.2
+
+# 验证网络
+ping -c 2 10.0.2.2
+```
+
+## 停止 Standard 系统 QEMU
+
+- 按 `Ctrl+C` 中断
+- 或使用 `pkill qemu-system-aarch64`
+
+## Standard 系统文件位置
+
+- 内核镜像：`out/qemu-arm-linux/packages/phone/images/Image`
+- initrd 镜像：`out/qemu-arm-linux/packages/phone/images/ramdisk.img`
+- 系统分区：`out/qemu-arm-linux/packages/phone/images/system.img`
+- 厂商分区：`out/qemu-arm-linux/packages/phone/images/vendor.img`
+- 用户数据：`out/qemu-arm-linux/packages/phone/images/userdata.img`
+
+---
+
+# 故障排查
 
 遇到问题时，请参考 [故障排查指南](references/troubleshooting.md)。
 
-常见问题快速索引：
-- **MMC 镜像分区表问题**：`mount rootfs error` / `errno 95` - 详见 [troubleshooting.md](references/troubleshooting.md#错误mount-rootfs-error--failed-to-mount--errno-95)
-- **Bootargs 配置问题**：`Cannot find bootargs` - 详见 [troubleshooting.md](references/troubleshooting.md#错误cannot-find-bootargs--parse-bootargs-error--mount-rootfs-error)
-- **VirtIO 设备问题**：`virtio-mmio device not found` - 详见 [troubleshooting.md](references/troubleshooting.md#错误virtio-mmio-device-not-found)
-- **权限问题**：`Permission denied` - 详见 [troubleshooting.md](references/troubleshooting.md#权限问题)
-- **QEMU 安装问题**：`command not found` - 详见 [troubleshooting.md](references/troubleshooting.md#qemu-未安装)
+## 通用问题
+
+### QEMU 未安装
+
+```bash
+# Ubuntu/Debian
+sudo apt-get install -y qemu-system-arm
+
+# 验证
+qemu-system-arm --version
+qemu-system-aarch64 --version
+```
+
+### 镜像不存在
+
+根据系统类型使用对应的构建 skill：
+- Mini 系统：`build_oh_mini`
+- Small 系统：`build_oh_small`
+- Standard 系统：`build_oh_standard`
+
+### 权限问题
+
+```bash
+# 修复镜像权限
+sudo chmod 644 out/*/images/*.img
+```

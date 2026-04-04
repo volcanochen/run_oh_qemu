@@ -266,3 +266,410 @@ sudo apt-get install -y qemu-system-arm
 # 验证安装
 qemu-system-arm --version
 ```
+
+---
+
+# OpenHarmony Standard 系统 QEMU 运行故障排查
+
+本节包含运行 OpenHarmony Standard 系统时可能遇到的常见问题及解决方案。
+
+## 目录
+
+1. [镜像权限问题](#standard-系统镜像权限问题)
+2. [镜像文件不存在](#standard-系统镜像文件不存在)
+3. [QEMU 未安装](#standard-系统qemu-未安装)
+4. [服务崩溃问题](#standard-系统服务崩溃问题)
+5. [网络配置问题](#standard-系统网络配置问题)
+
+---
+
+## Standard 系统：镜像权限问题
+
+### 问题现象
+
+启动时出现以下错误：
+```
+qemu-system-aarch64: -device virtio-blk-device,drive=userdata: Could not open 'out/qemu-arm-linux/packages/phone/images/userdata.img': Permission denied
+```
+
+### 根本原因
+
+镜像文件由 root 用户创建，当前用户没有读取权限。即使文件权限是 644（所有人可读），QEMU 也可能因为文件所有者是 root 而无法访问。
+
+### 解决方法 1：使用脚本自动修复（推荐）
+
+`qemu_run_standard.sh` 脚本会自动修复权限和所有者：
+```bash
+cd /home/volcano/myws/ohos_standard
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh
+```
+
+脚本会自动执行：
+- `sudo chmod 644 *.img` - 修改文件权限
+- `sudo chown $USER:$USER *.img` - 修改文件所有者
+
+### 解决方法 2：手动修复权限
+
+如果脚本修复失败，可以手动执行：
+```bash
+cd /home/volcano/myws/ohos_standard
+
+# 修改权限
+sudo chmod 644 out/qemu-arm-linux/packages/phone/images/*.img
+sudo chmod 644 out/qemu-arm-linux/packages/phone/images/Image
+
+# 修改所有者（重要！）
+sudo chown $USER:$USER out/qemu-arm-linux/packages/phone/images/*.img
+sudo chown $USER:$USER out/qemu-arm-linux/packages/phone/images/Image
+```
+
+### 解决方法 3：使用 sudo 运行 QEMU
+
+如果不想修改文件所有者，可以使用 sudo 运行：
+```bash
+sudo qemu-system-aarch64 ...
+```
+
+或者使用脚本的 sudo 模式（需要网络时自动使用 sudo）：
+```bash
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -n
+```
+
+---
+
+## Standard 系统：镜像文件不存在
+
+### 问题现象
+
+启动时提示缺少镜像文件：
+```
+ERROR: Missing required images in out/qemu-arm-linux/packages/phone/images:
+  - Image
+  - ramdisk.img
+  - system.img
+  - vendor.img
+  - userdata.img
+```
+
+### 根本原因
+
+系统尚未构建或构建失败。
+
+### 解决方法
+
+使用 `build_oh_standard` skill 构建系统：
+```bash
+cd /home/volcano/myws/ohos_standard
+# 参考 build_oh_standard skill 的说明进行构建
+```
+
+---
+
+## Standard 系统：QEMU 未安装
+
+### 问题现象
+
+提示 `qemu-system-aarch64: command not found`
+
+### 解决方法
+
+安装 QEMU ARM 64-bit：
+```bash
+# Ubuntu/Debian
+sudo apt-get update
+sudo apt-get install -y qemu-system-arm
+
+# 验证安装
+qemu-system-aarch64 --version
+```
+
+---
+
+## Standard 系统：服务崩溃问题
+
+### 问题现象
+
+系统启动后，部分服务崩溃：
+```
+[pid=1][Init][ERROR][init_signal_handler.c:44]Child process softbus_server(pid 137) exit with signal : 11
+[pid=1][Init][ERROR][init_signal_handler.c:47]Child process foundation(pid 177) exit with code : 0
+```
+
+### 根本原因
+
+1. **softbus_server 崩溃 (signal 11)**：QEMU 虚拟化环境兼容性问题
+2. **foundation 服务崩溃**：相关依赖服务未正常运行
+
+### 说明
+
+这是已知问题，不影响基本系统功能测试。核心系统已正常运行：
+- ✅ 内核启动成功
+- ✅ Init 进程运行
+- ✅ 文件系统挂载
+- ⚠️ 部分服务在虚拟化环境下不稳定
+
+### 解决方法
+
+1. **忽略错误**：如果只是测试基本功能，可以忽略这些服务崩溃
+2. **调试服务**：如果需要特定服务，可以启用 GDB 调试：
+   ```bash
+   ../skills/run_oh_qemu/scripts/qemu_run_standard.sh -g
+   ```
+3. **调整配置**：考虑使用更精简的系统配置
+
+---
+
+## Standard 系统：网络配置问题
+
+### 问题现象
+
+启用网络时失败：
+```
+Network config...
+ip: RTNETLINK answers: File exists
+```
+
+### 根本原因
+
+网桥 br0 已存在或网络配置冲突。
+
+### 解决方法
+
+1. **删除现有网桥**：
+   ```bash
+   sudo ip link delete br0
+   ```
+
+2. **重新运行**：
+   ```bash
+   ../skills/run_oh_qemu/scripts/qemu_run_standard.sh -n
+   ```
+
+3. **手动配置网络**：
+   ```bash
+   sudo modprobe tun tap
+   sudo ip link add br0 type bridge
+   sudo ip address add 192.168.100.1/24 dev br0
+   sudo ip link set dev br0 up
+   ```
+
+---
+
+## Standard 系统：多实例冲突
+
+### 问题现象
+
+运行多个 QEMU 实例时出现冲突：
+```
+qemu-system-aarch64: -drive if=none,file=...userdata01.img: File exists
+```
+
+### 解决方法
+
+使用不同的实例 ID：
+```bash
+# 实例 1
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -i 01
+
+# 实例 2
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -i 02
+```
+
+或者强制覆盖：
+```bash
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -i 01 -f
+```
+
+---
+
+## Standard 系统：网络配置详解
+
+### QEMU 网络模式说明
+
+QEMU 支持多种网络模式，本 skill 默认使用 **用户模式网络 (User Mode Network)**。
+
+#### 用户模式网络特性
+
+| 特性 | 说明 |
+|------|------|
+| IP 地址范围 | 10.0.2.0/24 |
+| 虚拟机 IP | 10.0.2.15（默认） |
+| 网关 | 10.0.2.2 |
+| DNS | 10.0.2.3 |
+| SAMBA | 10.0.2.4 |
+| 优点 | 无需 root 权限，配置简单 |
+| 缺点 | ICMP (ping) 可能受限，部分端口不可达 |
+
+#### 桥接模式（需要 sudo）
+
+如需完整网络功能，可使用桥接模式：
+```bash
+../skills/run_oh_qemu/scripts/qemu_run_standard.sh -n
+```
+
+这会创建 br0 网桥，配置为 192.168.100.1/24。
+
+---
+
+### 网络配置步骤
+
+系统启动后需要手动配置网络（用户模式）：
+
+#### 步骤 1：配置 IP 和网关
+
+```bash
+ifconfig eth0 10.0.2.15 netmask 255.255.255.0
+route add default gw 10.0.2.2
+```
+
+#### 步骤 2：验证网络
+
+```bash
+# 验证网关连通性
+ping -c 2 10.0.2.2
+
+# 验证外部 IP 连通性
+ping -c 3 8.8.8.8
+
+# 查看网络配置
+ifconfig eth0
+route -n
+```
+
+#### 预期结果
+
+```
+eth0      Link encap:Ethernet  HWaddr 52:54:00:12:34:56
+          inet addr:10.0.2.15  Bcast:10.0.2.255  Mask:255.255.255.0
+          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1
+          ...
+
+Kernel IP routing table
+Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+0.0.0.0         10.0.2.2        0.0.0.0         UG    0      0        0 eth0
+10.0.2.0        0.0.0.0         255.255.255.0   U     0      0        0 eth0
+```
+
+---
+
+### 网络验证命令
+
+#### 基本连通性验证
+
+```bash
+# 1. 检查网络接口
+ifconfig -a
+# 应该看到 eth0 和 lo
+
+# 2. 检查 IP 配置
+ifconfig eth0
+# 应该显示 inet addr:10.0.2.15
+
+# 3. 检查路由表
+route -n
+# 应该有一行：0.0.0.0  10.0.2.2  0.0.0.0  UG  ...
+
+# 4. ping 网关
+ping -c 2 10.0.2.2
+# 应该显示 packets transmitted, 2 received, 0% packet loss
+```
+
+#### 完整网络测试
+
+```bash
+# 测试 TCP 连接到外部服务
+# 由于 /etc 是只读的，无法配置 DNS
+# 可以直接测试 IP  connectivity
+
+ping -c 3 8.8.8.8    # Google DNS
+ping -c 3 114.114.114.114  # 百度 DNS
+```
+
+---
+
+### 网络配置经验总结
+
+#### 经验 1：用户模式网络限制
+
+QEMU 用户模式网络通过 SLIRP 实现，对 ICMP 支持有限。如果 ping 失败但其他服务正常，这是正常的。
+
+#### 经验 2：eth0 没有自动获取 IP
+
+系统启动后 eth0 不会自动获取 IP，需要手动配置：
+```bash
+ifconfig eth0 10.0.2.15 netmask 255.255.255.0
+route add default gw 10.0.2.2
+```
+
+#### 经验 3：/etc 是只读的
+
+在 OpenHarmony 标准系统中，/etc 目录是只读的，无法创建或修改 resolv.conf。如果需要 DNS 解析，需要在构建时配置或使用其他方法。
+
+#### 经验 4：网络配置参数
+
+脚本中的网络配置参数：
+```
+-netdev user,id=net0
+```
+- `user`：用户模式网络
+- `id=net0`：网络设备 ID
+
+对应的虚拟机内部网卡通过 `-device virtio-net-device,netdev=net0` 连接。
+
+#### 经验 5：选择网络模式
+
+| 场景 | 推荐模式 | 说明 |
+|------|---------|------|
+| 基本测试 | 用户模式（默认） | 无需 sudo，简单快捷 |
+| 需要 ping | 桥接模式 (-n) | 需要 sudo，但功能完整 |
+| 多实例通信 | 桥接模式 | 用户模式不支持实例间通信 |
+
+---
+
+### 常见网络问题排查
+
+#### 问题 1：eth0 不存在
+
+**检查**：在 QEMU 启动参数中是否包含网络设备
+```bash
+-device virtio-net-device,netdev=net0
+```
+
+**解决**：确保启动命令包含网络参数
+
+#### 问题 2：无法 ping 网关
+
+**检查**：
+1. IP 和网关是否在同一网段
+2. 网卡是否 UP
+
+**解决**：
+```bash
+ifconfig eth0 up
+ifconfig eth0 10.0.2.15 netmask 255.255.255.0
+route add default gw 10.0.2.2
+```
+
+#### 问题 3：ping 显示 "Network unreachable"
+
+**原因**：路由表为空或默认网关未设置
+
+**解决**：
+```bash
+route add default gw 10.0.2.2
+```
+
+#### 问题 4：网络配置后仍然无法访问外网
+
+**说明**：QEMU 用户模式网络对某些协议有限制，这是正常的。如需完整功能，请使用桥接模式。
+
+---
+
+### 让网络配置自动化
+
+如果需要每次启动自动配置网络，可以：
+
+1. **创建初始化脚本**：在 userdata.img 中添加启动脚本
+2. **修改系统配置**：在构建时修改 init 脚本添加网络配置命令
+
+但这需要重新构建镜像，简单测试可以直接手动配置。
